@@ -1,0 +1,114 @@
+name: CI Build & Debug APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Test (JDK 21) & Build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK and install API 36.1
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses and install required components
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          set -o pipefail
+          sdkmanager --install \
+            "platforms;android-36.1" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "platform-tools"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x gradlew
+
+      - name: Ensure ephemeral debug keystore is available for debug signing
+        run: |
+          if [ ! -s debug.keystore ]; then
+            if [ -s debug.keystore.base64 ]; then
+              tr -d '\r\n ' < debug.keystore.base64 | base64 --decode > debug.keystore
+            else
+              keytool -genkeypair -noprompt \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Verify zero INTERNET permission in source manifest
+        run: |
+          if grep -q "android.permission.INTERNET" app/src/main/AndroidManifest.xml; then
+            echo "ERROR: INTERNET permission detected in source AndroidManifest.xml!"
+            exit 1
+          fi
+
+      - name: Run all 22 unit and Robolectric tests and assemble Debug APK
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace
+
+      - name: Validate Debug APK integrity, signature, and merged manifest
+        run: |
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          MERGED_MANIFEST="app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml"
+
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          test -s "$APK_PATH"
+          unzip -t "$APK_PATH" > /dev/null
+          "${SDK_DIR}/build-tools/36.0.0/apksigner" verify --verbose "$APK_PATH"
+
+          if grep -q "android.permission.INTERNET" "$MERGED_MANIFEST"; then
+            echo "ERROR: INTERNET permission detected in merged AndroidManifest.xml!"
+            exit 1
+          fi
+
+          mkdir -p ci-artifacts
+          cp "$APK_PATH" ci-artifacts/FocusGuard-debug.apk
+          (cd ci-artifacts && sha256sum FocusGuard-debug.apk > SHA256SUMS.txt)
+          cat ci-artifacts/SHA256SUMS.txt
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FocusGuard-debug-apk
+          path: |
+            ci-artifacts/FocusGuard-debug.apk
+            ci-artifacts/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 14

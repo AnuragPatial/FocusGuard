@@ -77,7 +77,9 @@ class FocusGuardApplication : Application() {
         container = FocusGuardContainer(this)
         MidnightResetScheduler.scheduleNextMidnightReset(this, container.clock)
         appScope.launch {
-            container.usageMonitoringEngine.initialize()
+            runCatching {
+                container.usageMonitoringEngine.initialize()
+            }
         }
     }
 }

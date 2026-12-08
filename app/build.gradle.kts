@@ -1,4 +1,6 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.io.File
+import java.util.Base64
 
 plugins {
   alias(libs.plugins.android.application)
@@ -141,4 +143,65 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
+}
+
+abstract class EnsureDebugKeystoreTask : org.gradle.api.DefaultTask() {
+  @get:org.gradle.api.tasks.Internal
+  abstract val keystoreFile: org.gradle.api.file.RegularFileProperty
+
+  @get:org.gradle.api.tasks.Internal
+  abstract val base64KeystoreFile: org.gradle.api.file.RegularFileProperty
+
+  @org.gradle.api.tasks.TaskAction
+  fun ensureKeystore() {
+    val ks = keystoreFile.get().asFile
+    if (ks.exists() && ks.length() > 0L) return
+    ks.parentFile?.mkdirs()
+    val b64 = base64KeystoreFile.get().asFile
+    if (b64.exists() && b64.length() > 0L) {
+      val cleaned = b64.readText().replace(Regex("\\s+"), "")
+      ks.writeBytes(Base64.getDecoder().decode(cleaned))
+      return
+    }
+    val keytool =
+      File(System.getProperty("java.home"), "bin/keytool")
+        .takeIf { it.exists() }
+        ?.absolutePath ?: "keytool"
+    val process =
+      ProcessBuilder(
+          keytool,
+          "-genkeypair",
+          "-noprompt",
+          "-keystore",
+          ks.absolutePath,
+          "-storepass",
+          "android",
+          "-alias",
+          "androiddebugkey",
+          "-keypass",
+          "android",
+          "-keyalg",
+          "RSA",
+          "-keysize",
+          "2048",
+          "-validity",
+          "10000",
+          "-dname",
+          "CN=Android Debug,O=Android,C=US",
+        )
+        .redirectErrorStream(true)
+        .start()
+    val output = process.inputStream.bufferedReader().readText()
+    check(process.waitFor() == 0) { "Failed to generate debug keystore: $output" }
+  }
+}
+
+val ensureDebugKeystore =
+  tasks.register<EnsureDebugKeystoreTask>("ensureDebugKeystore") {
+    keystoreFile.set(rootProject.layout.projectDirectory.file("debug.keystore"))
+    base64KeystoreFile.set(rootProject.layout.projectDirectory.file("debug.keystore.base64"))
+  }
+
+tasks.matching { it.name == "validateSigningDebug" }.configureEach {
+  dependsOn(ensureDebugKeystore)
 }
