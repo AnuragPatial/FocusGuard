@@ -1,0 +1,6 @@
+{
+  "name": "FocusGuard",
+  "description": "Offline native Android screen-time controller and Instagram Reels / YouTube Shorts restriction engine",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
