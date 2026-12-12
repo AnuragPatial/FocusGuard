@@ -20,8 +20,11 @@ In your GitHub repository under **Settings → Secrets and variables → Actions
 | Secret Name | Value |
 | :--- | :--- |
 | `SIGNING_KEYSTORE_BASE64` | Base64-encoded contents of `focusguard-upload.jks` (`base64 -w 0 focusguard-upload.jks`) |
-| `STORE_PASSWORD` | Keystore password |
-| `KEY_PASSWORD` | Key password for alias `upload` |
+| `SIGNING_STORE_PASSWORD` | Keystore password |
+| `SIGNING_KEY_ALIAS` | Private key alias (defaults to `upload`) |
+| `SIGNING_KEY_PASSWORD` | Password for the signing key in that keystore |
+
+For an existing app, reuse its original signing keystore. Run `keytool -list -keystore focusguard-release.jks` locally and enter the store password at the prompt. Use that password for `SIGNING_STORE_PASSWORD` and the listed private key alias for `SIGNING_KEY_ALIAS` (for example, `focusguard`).
 
 ## 3. Local Signed Release Build (Without Embedded Credentials)
 
@@ -29,6 +32,7 @@ Export credentials into your shell environment (never edit `app/build.gradle.kts
 
 ```bash
 export KEYSTORE_PATH="/absolute/path/to/focusguard-upload.jks"
+export KEY_ALIAS="upload" # Replace with the alias in your keystore
 export STORE_PASSWORD="your-store-password"
 export KEY_PASSWORD="your-key-password"
 

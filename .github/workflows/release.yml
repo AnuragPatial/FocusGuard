@@ -98,14 +98,29 @@ jobs:
             echo "ERROR: SIGNING_KEYSTORE_BASE64 secret is not configured."
             exit 1
           fi
-          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/focusguard-upload.jks"
+          umask 077
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${RUNNER_TEMP}/focusguard-upload.jks"
 
       - name: Build Signed Release APK and AAB
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/focusguard-upload.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS || 'upload' }}
+          STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
+          : "${STORE_PASSWORD:?Missing SIGNING_STORE_PASSWORD secret}"
+          : "${KEY_PASSWORD:?Missing SIGNING_KEY_PASSWORD secret}"
+          check_key() {
+            keytool -list -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD "$@" >/dev/null 2>&1
+          }
+          if ! check_key; then
+            echo "::error::Cannot open keystore. Verify SIGNING_STORE_PASSWORD matches SIGNING_KEYSTORE_BASE64."
+            exit 1
+          fi
+          if ! check_key -alias "$KEY_ALIAS"; then
+            echo "::error::Alias missing. Set SIGNING_KEY_ALIAS to the signing key alias."
+            exit 1
+          fi
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
           "${SDK_DIR}/build-tools/36.0.0/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
